@@ -4,6 +4,10 @@ Everything you need to paste into Supabase, **in order**. Each SQL block goes in
 the Supabase Dashboard → **SQL Editor** → New query → Run. Run the blocks in the
 order they appear (1 → 6); they are dependency-ordered.
 
+> ⚠ **Copy ONLY the SQL inside each gray code box** — never the surrounding text.
+> Every block is **safe to re-run** (idempotent), so if something fails partway,
+> fix it and run the whole block again. Run sections one at a time, in order.
+
 At the end: the exact environment variables for Vercel + local dev, and a numbered
 do-this-in-order checklist.
 
@@ -14,6 +18,12 @@ do-this-in-order checklist.
 ```sql
 -- gen_random_uuid() lives in pgcrypto (enabled by default on Supabase, but be explicit)
 create extension if not exists pgcrypto;
+
+-- The two `language sql` helpers below reference public.profiles, which is
+-- created in section 2. Postgres validates SQL function bodies at CREATE time,
+-- so we turn that off for this session (the body is still checked at first
+-- execution). This is why section 1 must NOT error about missing tables.
+set check_function_bodies = off;
 
 -- ── RLS helpers ───────────────────────────────────────────────────────────────
 -- SECURITY DEFINER so policies can look up the caller's org/role WITHOUT
@@ -53,7 +63,7 @@ $$;
 
 ```sql
 -- ══ organizations — the multi-tenant root ════════════════════════════════════
-create table public.organizations (
+create table if not exists public.organizations (
   id                  uuid primary key default gen_random_uuid(),
   name                text not null,
   trade_type          text not null default 'general',
@@ -72,7 +82,7 @@ create table public.organizations (
 );
 
 -- ══ profiles — extends auth.users ════════════════════════════════════════════
-create table public.profiles (
+create table if not exists public.profiles (
   id          uuid primary key references auth.users(id) on delete cascade,
   org_id      uuid not null references public.organizations(id) on delete cascade,
   full_name   text not null,
@@ -83,7 +93,7 @@ create table public.profiles (
 );
 
 -- ══ customers ════════════════════════════════════════════════════════════════
-create table public.customers (
+create table if not exists public.customers (
   id             uuid primary key default gen_random_uuid(),
   org_id         uuid not null references public.organizations(id) on delete cascade,
   name           text not null,
@@ -98,7 +108,7 @@ create table public.customers (
 );
 
 -- ══ jobs ═════════════════════════════════════════════════════════════════════
-create table public.jobs (
+create table if not exists public.jobs (
   id               uuid primary key default gen_random_uuid(),
   org_id           uuid not null references public.organizations(id) on delete cascade,
   customer_id      uuid not null references public.customers(id) on delete cascade,
@@ -120,7 +130,7 @@ create table public.jobs (
 );
 
 -- ══ estimates ════════════════════════════════════════════════════════════════
-create table public.estimates (
+create table if not exists public.estimates (
   id                uuid primary key default gen_random_uuid(),
   org_id            uuid not null references public.organizations(id) on delete cascade,
   job_id            uuid not null references public.jobs(id) on delete cascade,
@@ -140,7 +150,7 @@ create table public.estimates (
 );
 
 -- ══ invoices ═════════════════════════════════════════════════════════════════
-create table public.invoices (
+create table if not exists public.invoices (
   id                      uuid primary key default gen_random_uuid(),
   org_id                  uuid not null references public.organizations(id) on delete cascade,
   job_id                  uuid not null references public.jobs(id) on delete cascade,
@@ -164,7 +174,7 @@ create table public.invoices (
 );
 
 -- ══ messages — the full comms log (SMS + email, both directions) ═════════════
-create table public.messages (
+create table if not exists public.messages (
   id          uuid primary key default gen_random_uuid(),
   org_id      uuid not null references public.organizations(id) on delete cascade,
   customer_id uuid not null references public.customers(id) on delete cascade,
@@ -180,7 +190,7 @@ create table public.messages (
 );
 
 -- ══ automations — the rules engine config ════════════════════════════════════
-create table public.automations (
+create table if not exists public.automations (
   id           uuid primary key default gen_random_uuid(),
   org_id       uuid not null references public.organizations(id) on delete cascade,
   name         text not null default '',
@@ -196,7 +206,7 @@ create table public.automations (
 );
 
 -- ══ lead_sources — attribution counters ══════════════════════════════════════
-create table public.lead_sources (
+create table if not exists public.lead_sources (
   id              uuid primary key default gen_random_uuid(),
   org_id          uuid not null references public.organizations(id) on delete cascade,
   name            text not null,
@@ -209,7 +219,7 @@ create table public.lead_sources (
 );
 
 -- ══ maintenance_plans — recurring revenue ════════════════════════════════════
-create table public.maintenance_plans (
+create table if not exists public.maintenance_plans (
   id                     uuid primary key default gen_random_uuid(),
   org_id                 uuid not null references public.organizations(id) on delete cascade,
   customer_id            uuid not null references public.customers(id) on delete cascade,
@@ -228,7 +238,7 @@ create table public.maintenance_plans (
 );
 
 -- ══ reviews_requests — review-ask tracking ═══════════════════════════════════
-create table public.reviews_requests (
+create table if not exists public.reviews_requests (
   id          uuid primary key default gen_random_uuid(),
   org_id      uuid not null references public.organizations(id) on delete cascade,
   customer_id uuid not null references public.customers(id) on delete cascade,
@@ -242,7 +252,7 @@ create table public.reviews_requests (
 );
 
 -- ══ job_photos — closeout documentation (files live in Storage) ══════════════
-create table public.job_photos (
+create table if not exists public.job_photos (
   id           uuid primary key default gen_random_uuid(),
   org_id       uuid not null references public.organizations(id) on delete cascade,
   job_id       uuid not null references public.jobs(id) on delete cascade,
@@ -260,52 +270,69 @@ create table public.job_photos (
 
 ```sql
 -- ── indexes the app's hot queries rely on ────────────────────────────────────
-create index idx_profiles_org          on public.profiles (org_id);
-create index idx_customers_org         on public.customers (org_id);
-create index idx_customers_org_phone   on public.customers (org_id, phone);
-create index idx_jobs_org_sched        on public.jobs (org_id, scheduled_at);
-create index idx_jobs_org_status       on public.jobs (org_id, status);
-create index idx_jobs_customer         on public.jobs (customer_id);
-create index idx_jobs_tech_sched       on public.jobs (assigned_tech_id, scheduled_at);
-create index idx_estimates_org_status  on public.estimates (org_id, status, sent_at);
-create index idx_estimates_job         on public.estimates (job_id);
-create index idx_invoices_org_status   on public.invoices (org_id, status, due_at);
-create index idx_invoices_job          on public.invoices (job_id);
-create index idx_invoices_plink        on public.invoices (stripe_payment_link_id);
-create index idx_messages_org_cust     on public.messages (org_id, customer_id, sent_at);
-create index idx_messages_org_sent     on public.messages (org_id, sent_at desc);
-create index idx_automations_org       on public.automations (org_id, trigger_type);
-create index idx_lead_sources_org      on public.lead_sources (org_id);
-create index idx_plans_org_service     on public.maintenance_plans (org_id, status, next_service_at);
-create index idx_plans_sub             on public.maintenance_plans (stripe_subscription_id);
-create index idx_reviews_org           on public.reviews_requests (org_id);
-create index idx_reviews_job           on public.reviews_requests (job_id);
-create index idx_photos_job            on public.job_photos (job_id);
+create index if not exists idx_profiles_org          on public.profiles (org_id);
+create index if not exists idx_customers_org         on public.customers (org_id);
+create index if not exists idx_customers_org_phone   on public.customers (org_id, phone);
+create index if not exists idx_jobs_org_sched        on public.jobs (org_id, scheduled_at);
+create index if not exists idx_jobs_org_status       on public.jobs (org_id, status);
+create index if not exists idx_jobs_customer         on public.jobs (customer_id);
+create index if not exists idx_jobs_tech_sched       on public.jobs (assigned_tech_id, scheduled_at);
+create index if not exists idx_estimates_org_status  on public.estimates (org_id, status, sent_at);
+create index if not exists idx_estimates_job         on public.estimates (job_id);
+create index if not exists idx_invoices_org_status   on public.invoices (org_id, status, due_at);
+create index if not exists idx_invoices_job          on public.invoices (job_id);
+create index if not exists idx_invoices_plink        on public.invoices (stripe_payment_link_id);
+create index if not exists idx_messages_org_cust     on public.messages (org_id, customer_id, sent_at);
+create index if not exists idx_messages_org_sent     on public.messages (org_id, sent_at desc);
+create index if not exists idx_automations_org       on public.automations (org_id, trigger_type);
+create index if not exists idx_lead_sources_org      on public.lead_sources (org_id);
+create index if not exists idx_plans_org_service     on public.maintenance_plans (org_id, status, next_service_at);
+create index if not exists idx_plans_sub             on public.maintenance_plans (stripe_subscription_id);
+create index if not exists idx_reviews_org           on public.reviews_requests (org_id);
+create index if not exists idx_reviews_job           on public.reviews_requests (job_id);
+create index if not exists idx_photos_job            on public.job_photos (job_id);
 
--- ── updated_at triggers (one per table) ──────────────────────────────────────
-create trigger trg_orgs_updated        before update on public.organizations     for each row execute function public.set_updated_at();
-create trigger trg_profiles_updated    before update on public.profiles          for each row execute function public.set_updated_at();
-create trigger trg_customers_updated   before update on public.customers         for each row execute function public.set_updated_at();
-create trigger trg_jobs_updated        before update on public.jobs              for each row execute function public.set_updated_at();
-create trigger trg_estimates_updated   before update on public.estimates         for each row execute function public.set_updated_at();
-create trigger trg_invoices_updated    before update on public.invoices          for each row execute function public.set_updated_at();
-create trigger trg_messages_updated    before update on public.messages          for each row execute function public.set_updated_at();
-create trigger trg_automations_updated before update on public.automations       for each row execute function public.set_updated_at();
-create trigger trg_leadsrc_updated     before update on public.lead_sources      for each row execute function public.set_updated_at();
-create trigger trg_plans_updated       before update on public.maintenance_plans for each row execute function public.set_updated_at();
-create trigger trg_reviews_updated     before update on public.reviews_requests  for each row execute function public.set_updated_at();
-create trigger trg_photos_updated      before update on public.job_photos        for each row execute function public.set_updated_at();
+-- ── updated_at triggers (one per table; OR REPLACE → re-runnable) ────────────
+create or replace trigger trg_orgs_updated        before update on public.organizations     for each row execute function public.set_updated_at();
+create or replace trigger trg_profiles_updated    before update on public.profiles          for each row execute function public.set_updated_at();
+create or replace trigger trg_customers_updated   before update on public.customers         for each row execute function public.set_updated_at();
+create or replace trigger trg_jobs_updated        before update on public.jobs              for each row execute function public.set_updated_at();
+create or replace trigger trg_estimates_updated   before update on public.estimates         for each row execute function public.set_updated_at();
+create or replace trigger trg_invoices_updated    before update on public.invoices          for each row execute function public.set_updated_at();
+create or replace trigger trg_messages_updated    before update on public.messages          for each row execute function public.set_updated_at();
+create or replace trigger trg_automations_updated before update on public.automations       for each row execute function public.set_updated_at();
+create or replace trigger trg_leadsrc_updated     before update on public.lead_sources      for each row execute function public.set_updated_at();
+create or replace trigger trg_plans_updated       before update on public.maintenance_plans for each row execute function public.set_updated_at();
+create or replace trigger trg_reviews_updated     before update on public.reviews_requests  for each row execute function public.set_updated_at();
+create or replace trigger trg_photos_updated      before update on public.job_photos        for each row execute function public.set_updated_at();
 ```
 
 ---
 
 ## 4. Row Level Security
 
-RLS is the **real** tenant boundary — every row is scoped to the caller's org via
-`public.user_org_id()`. The service-role key (webhooks/cron/seed) bypasses RLS by
-design; user sessions cannot.
-
 ```sql
+-- RLS is the real tenant boundary — every row is scoped to the caller's org
+-- via public.user_org_id(). The service-role key (webhooks/cron/seed) bypasses
+-- RLS by design; user sessions cannot.
+
+-- ── start clean: drop any existing policies on our tables (re-runnable) ──────
+do $$
+declare
+  pol record;
+begin
+  for pol in
+    select policyname, tablename
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('organizations','profiles','customers','jobs','estimates',
+                        'invoices','messages','automations','lead_sources',
+                        'maintenance_plans','reviews_requests','job_photos')
+  loop
+    execute format('drop policy if exists %I on public.%I', pol.policyname, pol.tablename);
+  end loop;
+end $$;
+
 -- ── enable RLS everywhere ─────────────────────────────────────────────────────
 alter table public.organizations     enable row level security;
 alter table public.profiles          enable row level security;
@@ -397,13 +424,13 @@ create policy "org delete" on public.job_photos for delete using (org_id = publi
 
 ## 5. The signup trigger (auth.users → org + profile + default automations)
 
-New signups carry metadata from the app:
-- **owner signup** (`/signup`): `{ full_name, org_name, trade_type }` → creates an
-  organization, an `owner` profile, and the default automation rules.
-- **teammate add** (`/api/team` or seed script): `{ full_name, org_id, role }` →
-  attaches a profile to the EXISTING org instead.
-
 ```sql
+-- New signups carry metadata from the app:
+--   owner signup (/signup):      { full_name, org_name, trade_type }
+--     → creates an organization, an 'owner' profile, and default automations
+--   teammate add (/api/team):    { full_name, org_id, role }
+--     → attaches a profile to the EXISTING org instead
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer
@@ -465,14 +492,15 @@ create trigger on_auth_user_created
 
 ## 6. Storage — job photos bucket + policies
 
-Bucket name: **job-photos** (private). Files are stored at
-`<org_id>/<job_id>/<filename>`; policies key off the first folder = caller's org.
-
 ```sql
+-- Bucket: job-photos (private). Files live at <org_id>/<job_id>/<filename>;
+-- policies key off the first folder = caller's org.
+
 insert into storage.buckets (id, name, public)
 values ('job-photos', 'job-photos', false)
 on conflict (id) do nothing;
 
+drop policy if exists "org members upload job photos" on storage.objects;
 create policy "org members upload job photos"
   on storage.objects for insert to authenticated
   with check (
@@ -480,6 +508,7 @@ create policy "org members upload job photos"
     and (storage.foldername(name))[1] = public.user_org_id()::text
   );
 
+drop policy if exists "org members read job photos" on storage.objects;
 create policy "org members read job photos"
   on storage.objects for select to authenticated
   using (
@@ -487,6 +516,7 @@ create policy "org members read job photos"
     and (storage.foldername(name))[1] = public.user_org_id()::text
   );
 
+drop policy if exists "org members delete job photos" on storage.objects;
 create policy "org members delete job photos"
   on storage.objects for delete to authenticated
   using (
@@ -532,7 +562,8 @@ No env vars needed inside Supabase. One **setting** to decide:
 
 1. **Create the Supabase project** (any region). Wait for it to provision.
 2. **Run the SQL**: paste sections **1 → 6** above into the SQL Editor and run them
-   in order (each section is one query). All should report success.
+   in order (each section is one query, copy only the code boxes). All blocks are
+   re-runnable — if one errors, fix and run that whole block again before moving on.
 3. *(Optional but recommended)* **Auth → disable "Confirm email"** for instant signups.
 4. **Copy your keys** (Project Settings → API): URL, anon key, service_role key.
 5. **Local setup**: `cp .env.example .env.local`, paste the Supabase values, set
