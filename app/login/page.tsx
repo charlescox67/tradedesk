@@ -5,11 +5,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import Turnstile from "@/components/turnstile";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -18,7 +20,13 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     const supabase = createBrowserSupabase();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    // captchaToken is forwarded to Supabase Auth when Turnstile is enabled
+    // (Supabase → Authentication → Attack Protection); ignored otherwise.
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+      options: captchaToken ? { captchaToken } : undefined,
+    });
     if (error) {
       setError(error.message);
       setBusy(false);
@@ -52,6 +60,7 @@ export default function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </div>
+        <Turnstile onToken={setCaptchaToken} />
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button className="btn btn-primary justify-center" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}

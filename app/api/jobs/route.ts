@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { geocodeAddress } from "@/lib/geocode";
 import { overlapWarning } from "@/lib/jobs";
 import type { Job } from "@/lib/types";
 
@@ -30,6 +31,14 @@ export async function POST(req: NextRequest) {
 
     const scheduledAt = body.scheduled_at ? new Date(body.scheduled_at).toISOString() : null;
 
+    // Auto-geocode for route ordering when coords weren't supplied (best-effort).
+    let lat = body.lat ?? null;
+    let lng = body.lng ?? null;
+    if (lat == null && body.address) {
+      const coords = await geocodeAddress(body.address);
+      if (coords) ({ lat, lng } = coords);
+    }
+
     const { data, error } = await supabase
       .from("jobs")
       .insert({
@@ -39,8 +48,8 @@ export async function POST(req: NextRequest) {
         assigned_tech_id: body.assigned_tech_id || null,
         scheduled_at: scheduledAt,
         address: body.address || null,
-        lat: body.lat ?? null,
-        lng: body.lng ?? null,
+        lat,
+        lng,
         description: body.description || null,
         job_type: body.job_type || null,
         total_amount: Number(body.total_amount) || 0,

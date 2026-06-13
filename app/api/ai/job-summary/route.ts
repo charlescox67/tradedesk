@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { summarizeJob } from "@/lib/ai";
 import type { Estimate, Invoice, Job, LineItem } from "@/lib/types";
 
@@ -9,6 +10,10 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const auth = await requireAuth();
   if ("res" in auth) return auth.res;
+
+  // AI calls cost real money — cap per user (Pinnacle-style rate limiting).
+  const rl = rateLimit(`ai:${auth.profile.id}`, 20, 5 * 60_000);
+  if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
   const { supabase, org } = auth;
 
   try {

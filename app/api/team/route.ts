@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,10 @@ export async function POST(req: NextRequest) {
   if (profile.role !== "owner") {
     return NextResponse.json({ error: "Only the owner can add teammates" }, { status: 403 });
   }
+
+  // User creation is sensitive — keep it slow even for the owner.
+  const rl = rateLimit(`team:${profile.id}`, 5, 3_600_000);
+  if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   try {
     const body = await req.json();

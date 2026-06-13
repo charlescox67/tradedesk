@@ -14,11 +14,12 @@ import { NextResponse, type NextRequest } from "next/server";
 // Paths that never require a session.
 function isPublicPath(pathname: string): boolean {
   if (pathname === "/" || pathname === "/login" || pathname === "/signup") return true;
-  // Customer-facing capability links (estimate / invoice / review-click)
+  // Customer-facing capability links (estimate / invoice / review-click / booking)
   if (
     pathname.startsWith("/e/") ||
     pathname.startsWith("/i/") ||
-    pathname.startsWith("/r/")
+    pathname.startsWith("/r/") ||
+    pathname.startsWith("/book/")
   )
     return true;
   // Machine-to-machine endpoints authenticate themselves (signatures / CRON_SECRET)

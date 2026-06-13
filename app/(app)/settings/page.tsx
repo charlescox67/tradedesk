@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
 import { OrgSettingsForm, TeamSection } from "@/components/settings-form";
+import { publicUrl } from "@/lib/utils";
 import type { Profile } from "@/lib/types";
 
 export default async function SettingsPage() {
@@ -16,6 +17,25 @@ export default async function SettingsPage() {
     <div className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-xl font-bold">Settings</h1>
       <OrgSettingsForm org={org} canEdit={canEdit} />
+
+      {/* Online booking: link + embed snippet for the business's own website */}
+      <div className="card text-sm">
+        <h2 className="mb-1 font-semibold">Online booking</h2>
+        <p className="mb-2 text-gray-600">
+          Share this link (or embed it on your website) — bookings create a lead job
+          automatically, text the customer a confirmation, and text you the details.
+        </p>
+        <p className="mb-2">
+          <a className="break-all text-blue-600 underline" href={publicUrl(`/book/${org.id}`)} target="_blank">
+            {publicUrl(`/book/${org.id}`)}
+          </a>
+        </p>
+        <p className="label">Embed on your site</p>
+        <pre className="overflow-x-auto rounded bg-gray-50 p-2 text-xs">{`<iframe src="${publicUrl(`/book/${org.id}`)}"
+  style="width:100%;max-width:640px;height:760px;border:0"
+  title="Book ${org.name}"></iframe>`}</pre>
+      </div>
+
       <TeamSection team={(team || []) as Profile[]} isOwner={profile.role === "owner"} />
       <div className="card text-xs text-gray-500">
         <h2 className="mb-1 text-sm font-semibold text-gray-700">Wiring checklist</h2>

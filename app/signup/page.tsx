@@ -5,6 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import Turnstile from "@/components/turnstile";
 
 const TRADES = ["hvac", "plumbing", "electrical", "lawn_care", "general"];
 
@@ -17,6 +18,7 @@ export default function SignupPage() {
     email: "",
     password: "",
   });
+  const [captchaToken, setCaptchaToken] = useState("");
   const [error, setError] = useState("");
   const [needsConfirm, setNeedsConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,6 +43,7 @@ export default function SignupPage() {
           org_name: form.org_name,
           trade_type: form.trade_type,
         },
+        ...(captchaToken ? { captchaToken } : {}),
       },
     });
     if (error) {
@@ -112,6 +115,7 @@ export default function SignupPage() {
             onChange={(e) => set("password", e.target.value)}
           />
         </div>
+        <Turnstile onToken={setCaptchaToken} />
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button className="btn btn-primary justify-center" disabled={busy}>
           {busy ? "Creating…" : "Create account"}

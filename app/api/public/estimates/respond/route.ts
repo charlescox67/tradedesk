@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import type { Estimate } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,10 @@ export const dynamic = "force-dynamic";
  * in `sent` status can transition, and only to accepted/declined.
  */
 export async function POST(req: NextRequest) {
+  // Public endpoint → per-IP rate limit (stops uuid-guessing scripts cold).
+  const rl = rateLimit(`respond:${clientIp(req)}`, 10, 60_000);
+  if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
+
   try {
     const body = await req.json();
     const estimateId = String(body.estimate_id || "");

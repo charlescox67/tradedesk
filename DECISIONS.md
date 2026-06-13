@@ -78,6 +78,26 @@ is changeable; nothing is load-bearing beyond its stated scope.
     `next_service_at` via `PATCH /api/maintenance/:id`; the reminder automation
     re-arms automatically once the date moves.
 
+## Security & booking pass (2026-06-12, ported from Pinnacle's FEATURES.md)
+
+27. **Public booking** lives at `/book/<org-uuid>` (same capability-link pattern as
+    estimates/invoices) and is the ONLY route allowed to be iframed
+    (`frame-ancestors *` for `/book/*`, `'none'` everywhere else). Bookings create a
+    `lead` job with `scheduled_at` = the customer's requested time — visible on the
+    board immediately, owner confirms by flipping status to `scheduled`.
+28. **Geocoding** uses free OSM Nominatim (identifying UA, 24h cache, 5s timeout,
+    never blocks job creation). lat/lng now auto-populate from the address.
+29. **Turnstile is optional** everywhere: booking form verified by us
+    (`TURNSTILE_SECRET_KEY`); login/signup tokens are verified by Supabase when its
+    Attack Protection CAPTCHA is enabled. No keys → no captcha, nothing breaks.
+30. **Rate limiter + cache are in-memory per instance** — exactly Pinnacle's model
+    including its documented gap (resets on cold start; Upstash when scale demands).
+31. Booking requests are logged into the comms thread as `channel='email',
+    direction='inbound'` — the channel CHECK constraint allows only sms|email, and a
+    `web` value wasn't worth a migration. Subject marks it "Website booking request".
+32. Pinnacle items deliberately deferred (web-push, Sentry, cookie banner, OAuth)
+    are listed with reasons in SECURITY.md.
+
 ## Build environment
 
 26. **Project location**: built at `~/Documents/tradedesk` as a sibling of the repo

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Customer, Organization } from "@/lib/types";
+import { cached } from "@/lib/cache";
 import { digitsOnly } from "@/lib/utils";
 import { recordLead } from "@/lib/leads";
 
@@ -14,8 +15,11 @@ export async function resolveOrgByTwilioNumber(
   to: string | undefined
 ): Promise<Organization | null> {
   const toDigits = digitsOnly(to);
-  const { data } = await admin.from("organizations").select("*");
-  const orgs = (data || []) as Organization[];
+  // Twilio fires several webhooks per call/text; cache the org list briefly.
+  const orgs = await cached("webhook:orgs", 60_000, async () => {
+    const { data } = await admin.from("organizations").select("*");
+    return (data || []) as Organization[];
+  });
   if (toDigits) {
     const exact = orgs.find((o) => digitsOnly(o.twilio_phone) === toDigits);
     if (exact) return exact;
