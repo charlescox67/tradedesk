@@ -14,6 +14,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // Paths that never require a session.
 function isPublicPath(pathname: string): boolean {
   if (pathname === "/" || pathname === "/login" || pathname === "/signup") return true;
+  // SEO files are served by route handlers and must stay crawlable.
+  if (pathname === "/robots.txt" || pathname === "/sitemap.xml") return true;
   // Customer-facing capability links (estimate / invoice / review-click / booking)
   if (
     pathname.startsWith("/e/") ||
